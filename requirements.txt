@@ -1,4 +1,4 @@
-actualpy==0.22.4
+actualpy==0.23.0
 fastapi[standard]==0.165.0
 pydantic
 pydantic-settings
