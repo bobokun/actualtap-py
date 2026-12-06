@@ -3,4 +3,4 @@ fastapi[standard]==0.165.0
 pydantic
 pydantic-settings
 pyyaml
-uvicorn==0.54.0
+uvicorn==0.55.0
