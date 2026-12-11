@@ -100,13 +100,13 @@ class TestResolveRoute(unittest.TestCase):
 
 
 class TestAddTransactionsMultiBudget(unittest.TestCase):
-    @patch("services.actual_service.get_ruleset")
+    @patch.object(ActualService, "_build_ruleset")
     @patch.object(ActualService, "_find_existing_by_imported_id", return_value=None)
     @patch("services.actual_service.create_transaction")
     @patch("services.actual_service.Actual")
     @patch("services.actual_service.settings")
     def test_transactions_split_across_budgets(
-        self, mock_settings, mock_actual, mock_create_transaction, mock_find_existing, mock_get_ruleset
+        self, mock_settings, mock_actual, mock_create_transaction, mock_find_existing, mock_build_ruleset
     ):
         mock_settings.actual_url = "http://x"
         mock_settings.actual_password = "p"
@@ -118,7 +118,7 @@ class TestAddTransactionsMultiBudget(unittest.TestCase):
         ]
 
         mock_actual.return_value.__enter__.return_value = MagicMock()
-        mock_get_ruleset.return_value = MagicMock()
+        mock_build_ruleset.return_value = MagicMock()
 
         service = ActualService()
         result = service.add_transactions(
@@ -134,13 +134,13 @@ class TestAddTransactionsMultiBudget(unittest.TestCase):
         self.assertEqual(len(result), 2)
         self.assertEqual({r["Budget"] for r in result}, {"sync-1", "sync-2"})
 
-    @patch("services.actual_service.get_ruleset")
+    @patch.object(ActualService, "_build_ruleset")
     @patch.object(ActualService, "_find_existing_by_imported_id", return_value=None)
     @patch("services.actual_service.create_transaction")
     @patch("services.actual_service.Actual")
     @patch("services.actual_service.settings")
     def test_topup_applied_and_noted(
-        self, mock_settings, mock_actual, mock_create_transaction, mock_find_existing, mock_get_ruleset
+        self, mock_settings, mock_actual, mock_create_transaction, mock_find_existing, mock_build_ruleset
     ):
         mock_settings.actual_url = "http://x"
         mock_settings.actual_password = "p"
@@ -154,7 +154,7 @@ class TestAddTransactionsMultiBudget(unittest.TestCase):
         ]
 
         mock_actual.return_value.__enter__.return_value = MagicMock()
-        mock_get_ruleset.return_value = MagicMock()
+        mock_build_ruleset.return_value = MagicMock()
 
         service = ActualService()
         result = service.add_transactions(
@@ -168,6 +168,37 @@ class TestAddTransactionsMultiBudget(unittest.TestCase):
         self.assertTrue(result[0]["Notes"].startswith("lunch "))
         passed_amount = mock_create_transaction.call_args_list[0].kwargs["amount"]
         self.assertEqual(passed_amount, Decimal("-2.00"))
+
+    @patch.object(ActualService, "_build_ruleset")
+    @patch.object(ActualService, "_find_existing_by_imported_id", return_value=None)
+    @patch("services.actual_service.create_transaction")
+    @patch("services.actual_service.Actual")
+    @patch("services.actual_service.settings")
+    def test_topup_not_applied_to_deposits(
+        self, mock_settings, mock_actual, mock_create_transaction, mock_find_existing, mock_build_ruleset
+    ):
+        mock_settings.actual_url = "http://x"
+        mock_settings.actual_password = "p"
+        mock_settings.actual_encryption_password = None
+        mock_settings.actual_backup_payee = "Unknown"
+        mock_settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                account_mappings={"TR": {"account_id": "uuid-tr", "topup": 1}},
+            ),
+        ]
+
+        mock_actual.return_value.__enter__.return_value = MagicMock()
+        mock_build_ruleset.return_value = MagicMock()
+
+        result = ActualService().add_transactions(
+            [Transaction(account="TR", date="2023-01-01", amount="1.20", payee="Refund", type="deposit")]
+        )
+
+        self.assertEqual(result[0]["Amount"], "1.20")
+        self.assertIsNone(result[0]["Notes"])
+        passed_amount = mock_create_transaction.call_args_list[0].kwargs["amount"]
+        self.assertEqual(passed_amount, Decimal("1.20"))
 
     @patch("services.actual_service.Actual")
     @patch("services.actual_service.settings")
