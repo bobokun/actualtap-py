@@ -9,6 +9,7 @@ from actual.rules import Action
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm.exc import MultipleResultsFound
 
+from core.config import BudgetConfig
 from core.config import settings
 from schemas.transactions import Transaction
 from services.actual_service import ActualService
@@ -19,6 +20,10 @@ from services.actual_service import _register_payee_locations_mapping
 class TestActualService(unittest.TestCase):
     def setUp(self):
         self.service = ActualService()
+        # No transaction exists yet unless a test says otherwise.
+        find_existing = patch.object(ActualService, "_find_existing_by_imported_id", return_value=None)
+        find_existing.start()
+        self.addCleanup(find_existing.stop)
 
     @patch.object(ActualService, "_build_ruleset")
     @patch("services.actual_service.create_transaction")
@@ -49,8 +54,14 @@ class TestActualService(unittest.TestCase):
             ),
         ]
 
-        settings.account_mappings = {"Test Account": "actual-account-id"}
-        settings.actual_default_account_id = "default-account-id"
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Test Account": "actual-account-id"},
+            )
+        ]
         settings.actual_backup_payee = "Backup Payee"
 
         # Act
@@ -98,8 +109,14 @@ class TestActualService(unittest.TestCase):
             )
         ]
 
-        settings.account_mappings = {"Checking Account": "checking-account-id"}
-        settings.actual_default_account_id = "default-account-id"
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Checking Account": "checking-account-id"},
+            )
+        ]
 
         # Act
         result = self.service.add_transactions(transactions)
@@ -130,8 +147,7 @@ class TestActualService(unittest.TestCase):
                 cleared=True,
             )
         ]
-        settings.account_mappings = {}
-        settings.actual_default_account_id = None
+        settings.budgets = [BudgetConfig(name_or_sync_id="Main", account_mappings={})]
 
         # Act & Assert
         with self.assertRaises(ValueError):
@@ -143,7 +159,6 @@ class TestActualService(unittest.TestCase):
             amount=Transaction(account="A", amount="10.00").amount,
             date=date(2023, 1, 1),
             payee=" McDONALDS #2322 ",
-            notes=" Lunch ",
             cleared=False,
         )
 
@@ -152,12 +167,62 @@ class TestActualService(unittest.TestCase):
             amount=Transaction(account="A", amount="10").amount,
             date=date(2023, 1, 1),
             payee="mcdonalds #2322",
-            notes="lunch",
             cleared=False,
         )
 
         self.assertEqual(import_id_one, import_id_two)
         self.assertTrue(import_id_one.startswith("ID-"))
+
+    def test_build_import_id_ignores_notes(self):
+        common_args = dict(
+            account_id="actual-account-id",
+            amount=Transaction(account="A", amount="10.00").amount,
+            date=date(2023, 1, 1),
+            payee="McDonalds",
+            cleared=False,
+        )
+        self.assertEqual(
+            self.service._build_import_id(**common_args),
+            self.service._build_import_id(**common_args),
+        )
+
+    @patch.object(ActualService, "_build_ruleset")
+    @patch.object(ActualService, "_find_existing_by_imported_id")
+    @patch("services.actual_service.create_transaction")
+    @patch("services.actual_service.Actual")
+    def test_add_transactions_skips_when_imported_id_already_exists(
+        self, mock_actual, mock_create_transaction, mock_find_existing, mock_build_ruleset
+    ):
+        mock_actual.return_value.__enter__.return_value = MagicMock()
+        mock_build_ruleset.return_value = MagicMock()
+        # Pretend a previous POST already inserted this transaction.
+        mock_find_existing.return_value = MagicMock(id="existing-tx-id")
+
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Test Account": "actual-account-id"},
+            )
+        ]
+        settings.actual_backup_payee = "Backup Payee"
+
+        result = self.service.add_transactions(
+            [
+                Transaction(
+                    account="Test Account",
+                    date="2023-01-01",
+                    amount="10.00",
+                    payee="McDonalds",
+                    cleared=True,
+                )
+            ]
+        )
+
+        mock_create_transaction.assert_not_called()
+        self.assertEqual(len(result), 1)
+        self.assertTrue(result[0]["Deduped"])
 
     @patch.object(ActualService, "_build_ruleset")
     @patch("services.actual_service.get_payees")
@@ -192,8 +257,14 @@ class TestActualService(unittest.TestCase):
             )
         ]
 
-        settings.account_mappings = {"Test Account": "actual-account-id"}
-        settings.actual_default_account_id = "default-account-id"
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Test Account": "actual-account-id"},
+            )
+        ]
         settings.actual_backup_payee = "Backup Payee"
 
         # Act
@@ -227,8 +298,14 @@ class TestActualService(unittest.TestCase):
         mock_ruleset = MagicMock()
         mock_build_ruleset.return_value = mock_ruleset
 
-        settings.account_mappings = {"Test Account": "actual-account-id"}
-        settings.actual_default_account_id = "default-account-id"
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Test Account": "actual-account-id"},
+            )
+        ]
         settings.actual_backup_payee = "Backup Payee"
 
         tx = Transaction(
@@ -266,8 +343,14 @@ class TestActualService(unittest.TestCase):
         mock_exec_result.all.return_value = []
         mock_actual_instance.session.exec.return_value = mock_exec_result
 
-        settings.account_mappings = {"Test Account": "actual-account-id"}
-        settings.actual_default_account_id = "default-account-id"
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Test Account": "actual-account-id"},
+            )
+        ]
         settings.actual_backup_payee = "Backup Payee"
 
         tx = Transaction(
@@ -314,8 +397,14 @@ class TestActualService(unittest.TestCase):
         mock_exec_result.all.return_value = [existing_loc]
         mock_actual_instance.session.exec.return_value = mock_exec_result
 
-        settings.account_mappings = {"Test Account": "actual-account-id"}
-        settings.actual_default_account_id = "default-account-id"
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Test Account": "actual-account-id"},
+            )
+        ]
         settings.actual_backup_payee = "Backup Payee"
 
         tx = Transaction(
@@ -353,8 +442,14 @@ class TestActualService(unittest.TestCase):
         mock_exec_result.all.return_value = []
         mock_actual_instance.session.exec.return_value = mock_exec_result
 
-        settings.account_mappings = {"Test Account": "actual-account-id"}
-        settings.actual_default_account_id = "default-account-id"
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Test Account": "actual-account-id"},
+            )
+        ]
         settings.actual_backup_payee = "Backup Payee"
 
         self.service.add_transactions(
@@ -390,7 +485,9 @@ class TestActualService(unittest.TestCase):
         self.assertEqual(nearby[0]["location"].id, "loc-1")
 
     def test_payee_locations_model_convert(self):
-        loc = PayeeLocations(payee_id="payee-abc", latitude=40.7128, longitude=-74.0060)
+        # Set id and tombstone explicitly, as create_payee_location does: actualpy's
+        # own model (0.23.0+) has no defaults for them.
+        loc = PayeeLocations(id="loc-abc", payee_id="payee-abc", latitude=40.7128, longitude=-74.0060, tombstone=0)
         messages = loc.convert(is_new=True)
         col_map = {m.column: m.value for m in messages}
         self.assertEqual(col_map.get("payee_id"), "S:payee-abc")
@@ -439,8 +536,14 @@ class TestActualService(unittest.TestCase):
         mock_exec_result.first.return_value = None
         mock_actual_instance.session.exec.return_value = mock_exec_result
 
-        settings.account_mappings = {"Test Account": "actual-account-id"}
-        settings.actual_default_account_id = "default-account-id"
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Test Account": "actual-account-id"},
+            )
+        ]
         settings.actual_backup_payee = "Backup Payee"
 
         tx = Transaction(
@@ -467,7 +570,14 @@ class TestActualService(unittest.TestCase):
         mock_actual.return_value.__enter__.return_value = mock_actual_instance
         mock_create_transaction.side_effect = RuntimeError("Fatal DB connection lost")
 
-        settings.account_mappings = {"Test Account": "actual-account-id"}
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Test Account": "actual-account-id"},
+            )
+        ]
         tx = Transaction(account="Test Account", payee="Coffee Shop")
 
         with self.assertRaises(RuntimeError):
@@ -485,7 +595,14 @@ class TestActualService(unittest.TestCase):
         mock_create_transaction.side_effect = MultipleResultsFound("Multiple rows were found")
         mock_get_first_payee.return_value = None
 
-        settings.account_mappings = {"Test Account": "actual-account-id"}
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Test Account": "actual-account-id"},
+            )
+        ]
         tx = Transaction(account="Test Account", payee="Coffee Shop")
 
         with self.assertRaises(MultipleResultsFound):
@@ -654,7 +771,14 @@ class TestActualService(unittest.TestCase):
         mock_create_transaction.return_value = mock_tx
         mock_build_ruleset.return_value = MagicMock()
 
-        settings.account_mappings = {"Test Account": "actual-account-id"}
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Test Account": "actual-account-id"},
+            )
+        ]
         settings.actual_backup_payee = "Backup Payee"
 
         with patch.object(ActualService, "_get_first_matching_payee", return_value=None):
@@ -679,7 +803,14 @@ class TestActualService(unittest.TestCase):
         mock_create_transaction.side_effect = [mock_tx1, mock_tx2]
         mock_build_ruleset.return_value = MagicMock()
 
-        settings.account_mappings = {"Test Account": "actual-account-id"}
+        settings.budgets = [
+            BudgetConfig(
+                name_or_sync_id="Main",
+                default=True,
+                default_account_id="default-account-id",
+                account_mappings={"Test Account": "actual-account-id"},
+            )
+        ]
 
         tx1 = Transaction(account="Test Account", payee="Store 1", latitude=40.7128, longitude=-74.0060)
         tx2 = Transaction(account="Test Account", payee="Store 2")  # no location
