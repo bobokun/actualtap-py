@@ -485,7 +485,9 @@ class TestActualService(unittest.TestCase):
         self.assertEqual(nearby[0]["location"].id, "loc-1")
 
     def test_payee_locations_model_convert(self):
-        loc = PayeeLocations(payee_id="payee-abc", latitude=40.7128, longitude=-74.0060)
+        # Set id and tombstone explicitly, as create_payee_location does: actualpy's
+        # own model (0.23.0+) has no defaults for them.
+        loc = PayeeLocations(id="loc-abc", payee_id="payee-abc", latitude=40.7128, longitude=-74.0060, tombstone=0)
         messages = loc.convert(is_new=True)
         col_map = {m.column: m.value for m in messages}
         self.assertEqual(col_map.get("payee_id"), "S:payee-abc")

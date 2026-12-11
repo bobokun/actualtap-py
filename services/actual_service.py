@@ -9,6 +9,7 @@ from decimal import ROUND_HALF_UP
 from decimal import Decimal
 from typing import List
 
+import actual.database as actual_database
 from actual import Actual
 from actual.database import __TABLE_COLUMNS_MAP__
 from actual.database import BaseModel
@@ -85,19 +86,25 @@ def apply_topup(amount: Decimal, topup: int):
     return new_amount, note_suffix
 
 
-class PayeeLocations(BaseModel, table=True):
-    """Stores payee geolocation coordinates for Actual Budget."""
+if hasattr(actual_database, "PayeeLocations"):
+    # actualpy 0.23.0+ ships the model. Defining it again would register the
+    # payee_locations table twice on the same metadata and fail at import.
+    PayeeLocations = actual_database.PayeeLocations
+else:
 
-    __tablename__ = "payee_locations"
+    class PayeeLocations(BaseModel, table=True):
+        """Stores payee geolocation coordinates for Actual Budget."""
 
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()), sa_column=Column("id", Text, primary_key=True))
-    payee_id: typing.Optional[str] = Field(default=None, sa_column=Column("payee_id", Text, ForeignKey("payees.id")))
-    latitude: typing.Optional[float] = Field(default=None, sa_column=Column("latitude", Float))
-    longitude: typing.Optional[float] = Field(default=None, sa_column=Column("longitude", Float))
-    created_at: typing.Optional[int] = Field(
-        default_factory=lambda: int(time.time() * 1000), sa_column=Column("created_at", Integer)
-    )
-    tombstone: typing.Optional[int] = Field(default=0, sa_column=Column("tombstone", Integer, server_default=text("0")))
+        __tablename__ = "payee_locations"
+
+        id: str = Field(default_factory=lambda: str(uuid.uuid4()), sa_column=Column("id", Text, primary_key=True))
+        payee_id: typing.Optional[str] = Field(default=None, sa_column=Column("payee_id", Text, ForeignKey("payees.id")))
+        latitude: typing.Optional[float] = Field(default=None, sa_column=Column("latitude", Float))
+        longitude: typing.Optional[float] = Field(default=None, sa_column=Column("longitude", Float))
+        created_at: typing.Optional[int] = Field(
+            default_factory=lambda: int(time.time() * 1000), sa_column=Column("created_at", Integer)
+        )
+        tombstone: typing.Optional[int] = Field(default=0, sa_column=Column("tombstone", Integer, server_default=text("0")))
 
 
 def _register_payee_locations_mapping():
