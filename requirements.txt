@@ -1,5 +1,5 @@
 actualpy==0.23.0
-fastapi[standard]==0.165.0
+fastapi[standard]==0.166.0
 pydantic
 pydantic-settings
 pyyaml
