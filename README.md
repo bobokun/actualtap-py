@@ -43,13 +43,49 @@ Update [config/config.yml](config/config.yml) with your Actual Budget details. D
 | `actual_url` | URL of the Actual Budget server. |
 | `actual_password` | Actual Budget server password. |
 | `actual_encryption_password` | Optional end-to-end encryption password. |
-| `actual_budget` | Budget name or Sync ID. |
-| `actual_default_account_id` | Fallback Actual account ID. |
 | `actual_backup_payee` | Payee used when a merchant is unavailable. |
-| `account_mappings` | Mapping from mobile card name to Actual account ID. Card names are case-sensitive. |
+| `budgets` | List of budgets, each with its own card-to-account mappings. See [Budgets](#budgets). |
 | `log_level` | Application log level; defaults to `INFO`. |
 
 To find an Actual account ID, select the account in Actual and copy its UUID from the URL. The key in `account_mappings` must exactly match the card name shown in Wallet's Card Details.
+
+### Budgets
+
+All routing lives under a single `budgets:` list. Each budget is identified by its name or Sync ID and carries its own `account_mappings` (card name to Actual account). The card used for a payment decides which budget is opened, so different cards can land in different budgets automatically, for example a personal and a shared budget.
+
+Mark exactly one budget with `default: true`. Cards not mapped in any budget go there, using its `default_account_id`.
+
+```yaml
+budgets:
+  - name_or_sync_id: "My budget"
+    default: true
+    default_account_id: "8AF657D4-4811-42C7-8272-E299A8DAC43A"
+    account_mappings:
+      "Personal Card": "b15d14ce-c0d0-40a8-95ac-45fc6681f420"
+      "Trade Republic":
+        account_id: "D4E9A36B-1C8E-4D2A-9F6B-1A2B3C4D5E6F"
+        topup: 1
+  - name_or_sync_id: "Shared budget"
+    account_mappings:
+      "Joint Card": "C3D8F25A-9C7D-4C9B-8589-8A3790C03B2D"
+```
+
+Each account value is either a plain UUID string (no top-up) or an object `{ account_id, topup }`.
+
+### Top-up Accounts
+
+Some cards, such as Trade Republic, are topped up in whole euros, so a €1.20 spend removes €2.00 from your balance. Enable it per account with the object form shown above.
+
+The amount recorded in Actual is rounded up to the next euro, and the rounding remainder is multiplied by `topup`. Whole-euro amounts add `topup` euros instead. The original amount is kept in the transaction notes. Top-up applies to payments only; deposits are recorded as sent.
+
+| Amount | topup 1 | topup 2 | topup 3 |
+| ------ | ------- | ------- | ------- |
+| 1.00   | 2.00    | 3.00    | 4.00    |
+| 1.20   | 2.00    | 2.80    | 3.60    |
+| 2.30   | 3.00    | 3.70    | 4.40    |
+| 7.50   | 8.00    | 8.50    | 9.00    |
+
+`topup: 0`, omitting it, or the plain string form disables it.
 
 ## Run Locally
 
